@@ -5,9 +5,6 @@
 import dotenv from "dotenv";
 import app from "./app";
 import { ensureSchema, query } from "./db";
-import { closeReportQueue } from "./jobs/reportJobs";
-import { closeReportWorker, startReportWorker } from "./jobs/worker";
-import { closeCache } from "./cache/reportCache";
 
 // Load variables from server/.env into process.env (PORT, DATABASE_URL, ...).
 dotenv.config();
@@ -35,19 +32,13 @@ async function start(): Promise<void> {
     process.exit(1);
   }
 
-  // Start the report-cache worker. It only runs when REDIS_URL is set;
-  // without Redis it logs a warning and the server carries on without it.
-  startReportWorker();
-
   const server = app.listen(PORT, () => {
     console.log(`Sweety server is running at http://localhost:${PORT}`);
   });
 
-  // On shutdown, close the background connections cleanly.
+  // On shutdown, stop listening, then exit.
   process.on("SIGTERM", () => {
-    server.close(() => {
-      void Promise.all([closeReportWorker(), closeReportQueue(), closeCache()]).then(() => process.exit(0));
-    });
+    server.close(() => process.exit(0));
   });
 }
 

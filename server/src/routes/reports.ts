@@ -11,19 +11,11 @@
 // can show them if it wants. When there are no readings, the stats are
 // null (not 0) and readings is an empty list.
 //
-// Reports are cached in Redis for 5 minutes (see cache/reportCache.ts).
-// The cache is only a shortcut: when Redis is down the reports are built
-// from the database exactly as before, so a request never fails because
-// of the cache.
+// Every report is built straight from the database, each time it is
+// asked for.
 
 import { Router } from "express";
-import {
-  getCachedReport,
-  reportCacheKey,
-  setCachedReport,
-} from "../cache/reportCache";
 import { AuthRequest, requireAuth } from "../middleware/auth";
-import { Report } from "../types";
 import { buildReport } from "../utils/buildReport";
 import { monthRange } from "../utils/reportStats";
 import { toDateString } from "../utils/validation";
@@ -32,27 +24,6 @@ const router = Router();
 
 // Every route in this file needs a logged-in user.
 router.use(requireAuth);
-
-/**
- * Build one report, from the cache when possible and from the database
- * otherwise. A cache miss builds the report and stores it for next time.
- * The cache never changes what a report contains — only how fast it comes.
- */
-async function cachedReport(
-  userId: number,
-  kind: string,
-  startDate: string,
-  endDate: string
-): Promise<Report> {
-  const key = reportCacheKey(userId, kind, startDate, endDate);
-  const cached = await getCachedReport(key);
-  if (cached) return cached;
-  const report = await buildReport(userId, startDate, endDate);
-  // Store it for next time. We do not wait on the write finishing
-  // before answering — the report is already built.
-  void setCachedReport(key, report);
-  return report;
-}
 
 // Read ?date= from the query, or fall back to today when it is missing.
 function selectedDate(req: AuthRequest): string {
@@ -63,7 +34,7 @@ function selectedDate(req: AuthRequest): string {
 // Daily report: only the selected date.
 router.get("/daily", async (req: AuthRequest, res) => {
   const date = selectedDate(req);
-  res.json(await cachedReport(req.userId as number, "daily", date, date));
+  res.json(await buildReport(req.userId as number, date, date));
 });
 
 // Month-to-date: from the 1st of the month up to the selected date.
@@ -71,7 +42,7 @@ router.get("/daily", async (req: AuthRequest, res) => {
 router.get("/month-to-date", async (req: AuthRequest, res) => {
   const date = selectedDate(req);
   const start = date.slice(0, 8) + "01"; // Keep "YYYY-MM-" and use day 01.
-  res.json(await cachedReport(req.userId as number, "month-to-date", start, date));
+  res.json(await buildReport(req.userId as number, start, date));
 });
 
 // Monthly: the whole previous month.
@@ -84,7 +55,7 @@ router.get("/monthly", async (req: AuthRequest, res) => {
   const range = monthRange(
     `${previousMonth.getFullYear()}-${String(previousMonth.getMonth() + 1).padStart(2, "0")}-01`
   );
-  res.json(await cachedReport(req.userId as number, "monthly", range.start, range.end));
+  res.json(await buildReport(req.userId as number, range.start, range.end));
 });
 
 export default router;

@@ -14,9 +14,7 @@ import dotenv from "dotenv";
 import { AddressInfo } from "net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import app from "../src/app";
-import { closeCache } from "../src/cache/reportCache";
 import { endPool, ensureSchema, query } from "../src/db";
-import { closeReportQueue } from "../src/jobs/reportJobs";
 
 // Load server/.env so DATABASE_URL is available.
 dotenv.config();
@@ -86,9 +84,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await query("DELETE FROM users WHERE email = $1", [TEST_EMAIL]);
   await new Promise<void>((resolve) => server.close(() => resolve()));
-  // Close the Redis connections the routes opened, so Vitest can exit.
-  await closeCache();
-  await closeReportQueue();
+  // Close the database pool, so Vitest can exit.
   await endPool();
 });
 

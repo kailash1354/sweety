@@ -1,7 +1,7 @@
 # Sweety server image.
 #
 # A small Node image: install the dependencies, build the TypeScript,
-# then run the compiled server. The database and Redis come from the
+# then run the compiled server. The database comes from the
 # compose file, not from this image.
 FROM node:20-alpine
 

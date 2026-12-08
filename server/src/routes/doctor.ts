@@ -137,8 +137,8 @@ router.get("/patients/:id/reports/daily", async (req: AuthRequest, res) => {
   }
   const { date } = req.query;
   const selected = typeof date === "string" && date ? date : toDateString(new Date());
-  // Built straight from the database (not the cache): a doctor's view
-  // is rare, and it must never show another patient's cached report.
+  // Built straight from the database. A doctor's view is rare, and it
+  // must only ever show that one patient's readings.
   res.json(await buildReport(patient.id, selected, selected));
 });
 

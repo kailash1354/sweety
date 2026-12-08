@@ -10,9 +10,7 @@
 //   DELETE /api/readings/:id               delete a reading
 
 import { Router } from "express";
-import { invalidateUserReports } from "../cache/reportCache";
 import { query } from "../db";
-import { enqueueReportWarm } from "../jobs/reportJobs";
 import { AuthRequest, requireAuth } from "../middleware/auth";
 import { PaginatedReadings, Reading, TIME_SLOTS, TimeSlot } from "../types";
 import { parsePagination, totalPages } from "../utils/pagination";
@@ -152,12 +150,6 @@ router.post("/", async (req: AuthRequest, res) => {
       "INSERT INTO readings (user_id, reading_date, slot, value) VALUES ($1, $2, $3, $4) RETURNING id, reading_date, slot, value",
       [req.userId, date, slot, Number(value)]
     );
-    // The readings changed, so the cached reports are out of date:
-    // drop them, then warm them again in the background. Neither step
-    // can fail the request — both fail open (see cache/reportCache.ts
-    // and jobs/reportJobs.ts).
-    await invalidateUserReports(req.userId as number);
-    void enqueueReportWarm(req.userId as number, date as string);
     res.status(201).json(toReadingJson(result.rows[0] as ReadingRow));
   } catch (error) {
     // Code 23505 is PostgreSQL's "unique violation": the database caught
@@ -226,9 +218,6 @@ router.put("/:id", async (req: AuthRequest, res) => {
       "UPDATE readings SET reading_date = $1, slot = $2, value = $3 WHERE id = $4 AND user_id = $5 RETURNING id, reading_date, slot, value",
       [date, slot, Number(value), readingId, req.userId]
     );
-    // Same cache refresh as when adding (see above).
-    await invalidateUserReports(req.userId as number);
-    void enqueueReportWarm(req.userId as number, date as string);
     res.json(toReadingJson(result.rows[0] as ReadingRow));
   } catch (error) {
     // Same duplicate-slot safety net as when adding (see above).
@@ -244,9 +233,8 @@ router.put("/:id", async (req: AuthRequest, res) => {
 
 // Delete a reading.
 router.delete("/:id", async (req: AuthRequest, res) => {
-  // Only the owner can delete it. Load the row first, so we know its
-  // date (for warming the reports) and can answer 404 when it is not
-  // theirs.
+  // Only the owner can delete it. Load the row first, so we can
+  // answer 404 when it is not theirs.
   const found = await query(
     "SELECT id, reading_date FROM readings WHERE id = $1 AND user_id = $2",
     [req.params.id, req.userId]
@@ -255,7 +243,6 @@ router.delete("/:id", async (req: AuthRequest, res) => {
     res.status(404).json({ message: "Reading not found." });
     return;
   }
-  const date = found.rows[0].reading_date as string;
 
   // rowCount tells us whether a row was actually deleted.
   const result = await query(
@@ -266,9 +253,6 @@ router.delete("/:id", async (req: AuthRequest, res) => {
     res.status(404).json({ message: "Reading not found." });
     return;
   }
-  // Same cache refresh as when adding (see above).
-  await invalidateUserReports(req.userId as number);
-  void enqueueReportWarm(req.userId as number, date);
   res.json({ message: "Reading deleted." });
 });
 

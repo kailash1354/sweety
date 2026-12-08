@@ -17,15 +17,13 @@ the assignment specifies.
 sweety/
   README.md            this file
   .env.example         example settings for the server and the client
-  docker-compose.yml   run everything (PostgreSQL + Redis + server + client)
+  docker-compose.yml   run everything (PostgreSQL + server + client)
   server/              the Express + PostgreSQL API
     sql/schema.sql     the database tables, as plain SQL
     sql/migration-002-doctor-role.sql   adds the role column to old databases
     src/               TypeScript source (app, routes, db, utils, seed)
-    src/cache/         the Redis report cache (fails open when Redis is down)
-    src/jobs/          the BullMQ report-warming queue and worker
     tests/             tests for the validation rules, report maths,
-                       pagination, the cache, and the readings API
+                       pagination and the readings API
     Dockerfile         server image
   client/              the Next.js + React app
     app/               pages: readings, reports, log in, sign up, doctor
@@ -35,9 +33,12 @@ sweety/
     Dockerfile         client image
 ```
 
-## Bonus parts — all done
+## Bonus parts — all done, except Redis (removed)
 
-Every bonus part from the assessment is built:
+Every bonus part from the assessment is built, except the two Redis
+ones, which were removed at the user's request in December 2026:
+the original assignment never mentions Redis, so the app now reads
+every report straight from PostgreSQL.
 
 1. **Pagination** — `GET /api/readings` takes `?page=` (default 1) and
    `?limit=` (default 20, max 100) and returns
@@ -49,7 +50,7 @@ Every bonus part from the assessment is built:
    plain SVG keeps the app light (see the Notes below). With no
    readings it shows a friendly message instead of crashing.
 3. **Docker** — `server/Dockerfile`, `client/Dockerfile` and
-   `docker-compose.yml` (postgres, redis, server, client). See
+   `docker-compose.yml` (postgres, server, client). See
    "How to run with Docker" below. Docker was not available on the
    machine this was built on, so a real `docker compose up` run has
    not been verified here — the compose file was checked by parsing
@@ -59,17 +60,11 @@ Every bonus part from the assessment is built:
    messages, the reading form showing a validation error, and the
    report card's stats display and empty state. Run with
    `cd client && npm test`.
-5. **Redis caching** — report responses are cached in Redis for 5
-   minutes, keyed by user + report type + date range, and a user's
-   cached reports are dropped whenever their readings change. If
-   Redis is down or `REDIS_URL` is unset, the API logs a short
-   warning and reads from the database instead — a request never
-   fails because of Redis.
-6. **BullMQ background jobs** — a `report-cache` queue with a job that
-   warms (rebuilds) a user's cached reports after a reading changes.
-   The worker lives in the server (`src/jobs/worker.ts`) and starts
-   with it. Enqueueing never breaks a request, and without Redis the
-   server still starts and serves requests normally.
+5. **Redis caching — REMOVED at the user's request.** Report
+   responses used to be cached in Redis for 5 minutes; that is gone
+   now and every report is built straight from PostgreSQL.
+6. **BullMQ background jobs — REMOVED at the user's request.**
+   The report-warming queue needed Redis too, so it went with it.
 7. **Doctor role** — users have a `role` (`patient` by default,
    `doctor`). Sign up lets you pick one. A doctor looks a patient up
    by email on the `/doctor` page and views that patient's readings
@@ -85,7 +80,7 @@ You need Docker and Docker Compose. From the project root:
 docker compose up --build
 ```
 
-That starts PostgreSQL, Redis, the server and the client. Open
+That starts PostgreSQL, the server and the client. Open
 `http://localhost:3000` in your browser. The API is at
 `http://localhost:5000`. The database keeps its data in a Docker
 volume, so readings survive a restart. Stop everything with
@@ -145,12 +140,7 @@ Then open `server/.env` and set `DATABASE_URL` to your connection string:
 PORT=5000
 DATABASE_URL=postgres://sweety:sweety@localhost:5432/sweety
 JWT_SECRET=change-this-to-a-long-random-secret
-REDIS_URL=redis://localhost:6379
 ```
-
-`REDIS_URL` is optional: without it (or when Redis is down) the API
-works from the database and report warming is off. In Docker it is
-`redis://redis:6379` (set by the compose file).
 
 The server creates the `users` and `readings` tables itself the first time
 it starts (see `server/src/db.ts`, `ensureSchema`). If you would rather
@@ -222,11 +212,10 @@ The server tests check the reading validation rules (a value must be a
 whole number from 40 to 600, a date cannot be in the future, only one
 reading per slot per day, at most 4 readings per day), the report maths
 (highest, lowest, average rounded to 1 decimal, count, and the empty
-case), the pagination rules, and the report cache (with a small
-in-memory fake instead of a real Redis). The readings API test runs
+case), and the pagination rules. The readings API test runs
 against the real PostgreSQL database: it creates a throwaway user with
 25 readings, checks the paginated shape, then deletes the user again.
-30 tests in total.
+26 tests in total.
 
 The client has tests too (Vitest + React Testing Library + jsdom):
 
@@ -302,27 +291,12 @@ spec, for example:
   plain SVG does the job in a small component (`client/components/
   ReadingChart.tsx`) with no new dependency to install or keep up to
   date. With no readings it shows a friendly message, not a crash.
-- **The Redis cache fails open.** Report responses are cached for 5
-  minutes under `report:<userId>:<kind>:<startDate>:<endDate>`, and a
-  user's cached reports are dropped whenever their readings change.
-  When Redis is down or `REDIS_URL` is unset, the API logs one short
-  warning and reads from PostgreSQL instead. A request never fails
-  because of the cache.
-- **The BullMQ job only warms the cache.** After a reading changes,
-  the `report-cache` queue gets a `warm-reports` job (`{ userId, date
-  }`) that rebuilds that user's daily, month-to-date and monthly
-  reports into the cache. The worker (`server/src/jobs/worker.ts`)
-  starts with the server and only runs when `REDIS_URL` is set.
-  Enqueue failures are caught and logged — they never break the
-  request that triggered them.
 - **Doctor lookup by email is a deliberate shortcut.** A real product
   would need a proper patient-consent/invite flow (a patient agreeing
   to share their readings with a named doctor). Here, a doctor looks
   a patient up by email, because that is the identifier a doctor
   already has. The demo doctor is `doctor@sweety.app` / `demo1234`.
-- **No pagination yet.** The readings list loads all of a user's
-  readings; that is fine for a tracker used daily, and pagination is a
-  natural next step (see below).
+- **Pagination is built in.** The readings list is paged (`GET /api/readings?page=&limit=`, 20 per page by default, max 100) and the dashboard has Previous/Next buttons.
 - **The demo accounts are deliberately fake** (`demo@sweety.app` /
   `demo1234` and `doctor@sweety.app` / `demo1234`) and only exist for
   trying the app.
