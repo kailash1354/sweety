@@ -1,0 +1,65 @@
+# Sweety, in four containers: PostgreSQL, Redis, the API server and the
+# Next.js client.
+#
+# Run it with:  docker compose up --build
+# Then open http://localhost:3000. The API is at http://localhost:5000.
+#
+# The server waits for a healthy database and Redis before starting
+# (depends_on with condition: service_healthy), and the client waits for
+# the server. The database keeps its data in the postgres-data volume,
+# so readings survive a restart. Change the passwords in a real setup —
+# these are only demo values for running it locally.
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: sweety
+      POSTGRES_PASSWORD: sweety
+      POSTGRES_DB: sweety
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sweety -d sweety"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  server:
+    build: ./server
+    environment:
+      PORT: 5000
+      DATABASE_URL: postgres://sweety:sweety@postgres:5432/sweety
+      JWT_SECRET: change-this-to-a-long-random-secret
+      REDIS_URL: redis://redis:6379
+    ports:
+      - "5000:5000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  client:
+    build:
+      context: ./client
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:5000/api
+    ports:
+      - "3000:3000"
+    depends_on:
+      - server
+
+volumes:
+  postgres-data:

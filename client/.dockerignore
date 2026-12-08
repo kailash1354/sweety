@@ -1,0 +1,6 @@
+# Never copy these into the Docker build: they are either secrets, or
+# build output that would be rebuilt inside the image anyway.
+node_modules
+.next
+.env.local
+*.log

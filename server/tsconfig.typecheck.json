@@ -1,0 +1,13 @@
+// Type-checks everything, including the tests in tests/.
+// The build config (tsconfig.json) only covers src/, because the tests
+// live outside src/ and TypeScript's rootDir would complain. Vitest runs
+// the tests, and this config makes sure they type-check too.
+// Run with: npm run typecheck
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "rootDir": "."
+  },
+  "include": ["src", "tests"]
+}

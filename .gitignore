@@ -1,0 +1,7 @@
+# Sweety — never commit secrets or build output.
+.env
+.env.local
+node_modules/
+dist/
+.next/
+*.log
